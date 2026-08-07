@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "postinstall": "node node_modules/prisma/build/index.js generate --schema=backend/prisma/schema.prisma",
-    "vercel-build": "npm run build --workspace=frontend",
+    "vercel-build": "npm run build --workspace=packages/shared-types && npm run build --workspace=packages/core-engine && npm run build --workspace=packages/radar-engine && npm run build --workspace=packages/forge-engine && npm run build --workspace=frontend",
     "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
     "dev:frontend": "npm run dev --workspace=frontend",
     "dev:backend": "npm run dev --workspace=backend",
