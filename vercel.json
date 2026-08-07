@@ -7,7 +7,7 @@
       "destination": "/index.html"
     }
   ],
-  "experimentalServices": {
+  "services": {
     "frontend": {
       "root": "frontend",
       "routePrefix": "/",
