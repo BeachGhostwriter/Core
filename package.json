@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "postinstall": "npx prisma@5.15.0 generate --schema=backend/prisma/schema.prisma",
+    "postinstall": "node node_modules/prisma/build/index.js generate --schema=backend/prisma/schema.prisma",
     "vercel-build": "npm run build --workspace=frontend",
     "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
     "dev:frontend": "npm run dev --workspace=frontend",
