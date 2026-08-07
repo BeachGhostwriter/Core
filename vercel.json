@@ -10,13 +10,11 @@
   "services": {
     "frontend": {
       "root": "frontend",
-      "routePrefix": "/",
       "framework": "vite"
     },
     "backend": {
       "root": "backend",
-      "entrypoint": "src/index.ts",
-      "routePrefix": "/api"
+      "entrypoint": "src/index.ts"
     }
   }
 }
