@@ -72,14 +72,14 @@ export function Sidebar() {
   return (
     <aside className="w-60 flex-shrink-0 bg-white border-r border-gray-200 flex flex-col">
       {/* Brand */}
-      <div className="h-14 flex items-center px-4 border-b border-gray-200">
+      <div className="h-14 flex items-center px-4 bg-brand-700">
         <div className="flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-lg bg-brand-600 flex items-center justify-center">
             <Activity className="w-4 h-4 text-white" />
           </div>
           <div>
-            <p className="text-sm font-bold text-gray-900 leading-none">CORE v7</p>
-            <p className="text-xs text-gray-500 leading-tight">Risk Platform</p>
+            <p className="text-sm font-bold text-white leading-none">CORE v7</p>
+            <p className="text-xs text-brand-100 leading-tight">Risk Platform</p>
           </div>
         </div>
       </div>

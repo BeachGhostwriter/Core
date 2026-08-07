@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../../services/api'
 import { useState } from 'react'
 import {
-  ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip,
+  ComposedChart, Scatter, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ReferenceLine, Legend,
 } from 'recharts'
 import { Compass } from 'lucide-react'
@@ -49,22 +49,24 @@ export default function ConformalPage() {
     return true
   })
 
-  // Build scatter series from risk trajectory data
-  // Group trajectories by category colour
+  // Build point + trajectory series from risk trajectory data
+  // Group trajectories by category colour (for scatter points) and by
+  // individual risk (for the connecting trajectory line, sorted by quarter).
   const seriesByCategory: Record<string, any[]> = {}
+  const trajectoryByRisk: Record<string, { name: string; category: string; points: any[] }> = {}
 
   filteredRisks.forEach((r: any) => {
+    const cat = r.category ?? 'OTHER'
     if (!r.trajectories?.length) {
       // If no trajectory data, plot the risk itself at its current state
       // Using ewTts as t_conf proxy, impactScore as x_conf proxy — normalised to [-1, 1]
       const tConf = r.ewTts != null ? Math.tanh(r.ewTts * 0.1) : 0
       const xConf = r.impactScore != null ? Math.tanh(r.impactScore * 0.3) : 0
-      const cat = r.category ?? 'OTHER'
       if (!seriesByCategory[cat]) seriesByCategory[cat] = []
       seriesByCategory[cat].push({ tConf, xConf, name: r.name, quarter: 'Current', boundary: 'VALID', riskId: r.riskId })
     } else {
-      r.trajectories.forEach((t: any) => {
-        const cat = r.category ?? 'OTHER'
+      const sorted = [...r.trajectories].sort((a: any, b: any) => String(a.quarter).localeCompare(String(b.quarter)))
+      sorted.forEach((t: any) => {
         if (!seriesByCategory[cat]) seriesByCategory[cat] = []
         seriesByCategory[cat].push({
           tConf: t.tConf,
@@ -75,11 +77,19 @@ export default function ConformalPage() {
           riskId: r.riskId,
         })
       })
+      if (sorted.length > 1) {
+        trajectoryByRisk[r.riskId] = {
+          name: r.name,
+          category: cat,
+          points: sorted.map((t: any) => ({ tConf: t.tConf, xConf: t.xConf, quarter: t.quarter, name: r.name })),
+        }
+      }
     }
   })
 
   const categories = Object.keys(seriesByCategory)
   const totalPoints = categories.reduce((s, k) => s + seriesByCategory[k].length, 0)
+  const trajectories = Object.values(trajectoryByRisk)
 
   return (
     <AppLayout>
@@ -123,9 +133,10 @@ export default function ConformalPage() {
             <div className="flex gap-3 text-xs text-gray-500">
               <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-gray-300 inline-block" /> Unit boundary [−1, 1]</span>
               <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-dashed border-t border-dashed border-brand-400 inline-block" /> Origin</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-0.5 border-t-2 border-brand-600 inline-block" /> Trajectory</span>
             </div>
           </div>
-          <div className="card-body">
+          <div className="card-body flex justify-center">
             {isLoading ? (
               <div className="h-96 flex items-center justify-center text-sm text-gray-400">Loading trajectory data…</div>
             ) : totalPoints === 0 ? (
@@ -135,40 +146,59 @@ export default function ConformalPage() {
                 <p className="text-xs text-gray-400 mt-1">Risks with computed RADAR outputs will appear here</p>
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height={480}>
-                <ScatterChart margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                  <XAxis
-                    type="number" dataKey="tConf" domain={[-1.05, 1.05]} name="t_conf"
-                    label={{ value: 't_conf (time)', position: 'insideBottom', offset: -10, fontSize: 11, fill: '#9ca3af' }}
-                    tickFormatter={v => v.toFixed(1)} tick={{ fontSize: 10, fill: '#9ca3af' }}
-                  />
-                  <YAxis
-                    type="number" dataKey="xConf" domain={[-1.05, 1.05]} name="x_conf"
-                    label={{ value: 'x_conf (score)', angle: -90, position: 'insideLeft', offset: 10, fontSize: 11, fill: '#9ca3af' }}
-                    tickFormatter={v => v.toFixed(1)} tick={{ fontSize: 10, fill: '#9ca3af' }}
-                  />
-                  {/* Unit square boundary lines */}
-                  <ReferenceLine x={1}   stroke="#d1d5db" strokeDasharray="4 2" />
-                  <ReferenceLine x={-1}  stroke="#d1d5db" strokeDasharray="4 2" />
-                  <ReferenceLine y={1}   stroke="#d1d5db" strokeDasharray="4 2" />
-                  <ReferenceLine y={-1}  stroke="#d1d5db" strokeDasharray="4 2" />
-                  <ReferenceLine x={0}   stroke="#e5e7eb" />
-                  <ReferenceLine y={0}   stroke="#e5e7eb" />
-                  <Tooltip content={<ConformalTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 12 }} />
-                  {categories.map(cat => (
-                    <Scatter
-                      key={cat}
-                      name={cat}
-                      data={seriesByCategory[cat]}
-                      fill={CATEGORY_COLORS[cat] ?? '#6b7280'}
-                      opacity={0.75}
-                      r={4}
+              // Square aspect ratio so the equal [-1,1] domains on both axes render at the
+              // same pixel scale — a fixed pixel height here would stretch one axis relative
+              // to the other. Capped at 720px so it doesn't dominate very wide screens.
+              <div className="w-full" style={{ maxWidth: 720, aspectRatio: '1 / 1' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis
+                      type="number" dataKey="tConf" domain={[-1.05, 1.05]} name="t_conf"
+                      label={{ value: 't_conf (time)', position: 'insideBottom', offset: -10, fontSize: 11, fill: '#9ca3af' }}
+                      tickFormatter={v => v.toFixed(1)} tick={{ fontSize: 10, fill: '#9ca3af' }}
                     />
-                  ))}
-                </ScatterChart>
-              </ResponsiveContainer>
+                    <YAxis
+                      type="number" dataKey="xConf" domain={[-1.05, 1.05]} name="x_conf"
+                      label={{ value: 'x_conf (score)', angle: -90, position: 'insideLeft', offset: 10, fontSize: 11, fill: '#9ca3af' }}
+                      tickFormatter={v => v.toFixed(1)} tick={{ fontSize: 10, fill: '#9ca3af' }}
+                    />
+                    {/* Unit square boundary lines */}
+                    <ReferenceLine x={1}   stroke="#d1d5db" strokeDasharray="4 2" />
+                    <ReferenceLine x={-1}  stroke="#d1d5db" strokeDasharray="4 2" />
+                    <ReferenceLine y={1}   stroke="#d1d5db" strokeDasharray="4 2" />
+                    <ReferenceLine y={-1}  stroke="#d1d5db" strokeDasharray="4 2" />
+                    <ReferenceLine x={0}   stroke="#e5e7eb" />
+                    <ReferenceLine y={0}   stroke="#e5e7eb" />
+                    <Tooltip content={<ConformalTooltip />} />
+                    <Legend wrapperStyle={{ fontSize: 11, paddingTop: 12 }} />
+                    {/* Trajectory lines — connects each risk's own points across quarters */}
+                    {trajectories.map(t => (
+                      <Line
+                        key={`line-${t.name}`}
+                        name={t.name}
+                        legendType="none"
+                        data={t.points}
+                        dataKey="xConf"
+                        stroke={CATEGORY_COLORS[t.category] ?? '#6b7280'}
+                        strokeWidth={2}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    ))}
+                    {categories.map(cat => (
+                      <Scatter
+                        key={cat}
+                        name={cat}
+                        data={seriesByCategory[cat]}
+                        fill={CATEGORY_COLORS[cat] ?? '#6b7280'}
+                        opacity={0.85}
+                        r={4}
+                      />
+                    ))}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
             )}
           </div>
         </div>
