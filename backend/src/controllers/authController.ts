@@ -27,8 +27,8 @@ export async function login(req: Request, res: Response) {
     const tenantCode = normaliseClientCode(clientCode)
     if (!tenantCode) return res.status(400).json({ success: false, message: 'Client code is required' })
 
-    const user = await prisma.user.findUnique({
-      where: { email },
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
       include: { businessUnitMemberships: { select: { businessUnitId: true, businessUnit: { select: { code: true } } } } },
     })
     if (!user || !user.isActive) return res.status(401).json({ success: false, message: 'Invalid credentials' })
