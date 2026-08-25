@@ -83,25 +83,29 @@ export default function IntroPage() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#050912]">
-      {/* Background — placeholder starfield/nebula until a background image
-          asset is supplied. Swap by adding a `background-image` layer here. */}
+      {/* Background photo */}
+      <div
+        className="absolute inset-0 bg-cover bg-center"
+        style={{ backgroundImage: 'url(/intro-background.jpg)' }}
+      />
+      {/* Subtle brand-tinted colour grade for legibility and mood over the
+          (bright) photo — the bottom-third panel below handles text contrast. */}
       <div className="absolute inset-0" style={{
-        background: 'radial-gradient(ellipse at 30% 20%, rgba(0,166,81,0.18), transparent 55%), radial-gradient(ellipse at 75% 70%, rgba(0,99,56,0.22), transparent 50%), radial-gradient(ellipse at 50% 100%, rgba(0,166,81,0.12), transparent 60%), #050912',
+        background: 'linear-gradient(180deg, rgba(0,20,12,0.35) 0%, rgba(0,20,12,0.05) 30%, rgba(0,20,12,0.15) 100%)',
       }} />
-      <Starfield />
 
       {/* Top-right controls */}
       <div className="absolute top-6 right-6 z-20 flex items-center gap-3">
         <button
           onClick={toggleMute}
           aria-label={muted ? 'Unmute narration' : 'Mute narration'}
-          className="w-9 h-9 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 text-white flex items-center justify-center hover:bg-white/20 transition-colors"
+          className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm border border-white/30 text-white flex items-center justify-center hover:bg-black/50 transition-colors"
         >
           {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
         <button
           onClick={handleSkip}
-          className="text-xs font-medium text-white/80 bg-white/10 backdrop-blur-sm border border-white/20 rounded-full px-4 py-2 hover:bg-white/20 hover:text-white transition-colors"
+          className="text-xs font-medium text-white bg-black/35 backdrop-blur-sm border border-white/30 rounded-full px-4 py-2 hover:bg-black/50 transition-colors"
         >
           Skip — don't show this again
         </button>
@@ -147,43 +151,6 @@ export default function IntroPage() {
         @keyframes scrollUp {
           0%   { transform: translateY(100%); }
           100% { transform: translateY(-100%); }
-        }
-      `}</style>
-    </div>
-  )
-}
-
-function Starfield() {
-  // A fixed set of small stars, generated once, for a lightweight space feel
-  // without shipping an image asset.
-  const stars = Array.from({ length: 120 }, (_, i) => {
-    const seed = i * 137.5
-    const x = (seed * 13) % 100
-    const y = (seed * 7) % 100
-    const size = ((i * 31) % 3) + 1
-    const delay = (i % 10) * 0.4
-    return { x, y, size, delay, key: i }
-  })
-  return (
-    <div className="absolute inset-0 overflow-hidden">
-      {stars.map(s => (
-        <div
-          key={s.key}
-          className="absolute rounded-full bg-white"
-          style={{
-            left: `${s.x}%`,
-            top: `${s.y}%`,
-            width: s.size,
-            height: s.size,
-            opacity: 0.4 + (s.size / 4),
-            animation: `twinkle 3s ease-in-out ${s.delay}s infinite`,
-          }}
-        />
-      ))}
-      <style>{`
-        @keyframes twinkle {
-          0%, 100% { opacity: 0.25; }
-          50% { opacity: 0.9; }
         }
       `}</style>
     </div>
