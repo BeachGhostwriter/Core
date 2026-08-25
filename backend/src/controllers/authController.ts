@@ -54,14 +54,30 @@ export async function login(req: Request, res: Response) {
     const secret = config.JWT_SECRET
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const token = jwt.sign(payload, secret, { expiresIn: '7d' } as any)
-    res.json({ success: true, data: { token, user: payload } })
+    res.json({ success: true, data: { token, user: { ...payload, skipIntro: user.skipIntro } } })
   } catch (err) {
     res.status(500).json({ success: false, message: 'Login failed' })
   }
 }
 
 export async function me(req: AuthRequest, res: Response) {
-  res.json({ success: true, data: req.user })
+  if (!req.user) return res.status(401).json({ success: false, message: 'Not authenticated' })
+  const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { skipIntro: true, isActive: true } })
+  if (!user || !user.isActive) return res.status(401).json({ success: false, message: 'Invalid session' })
+  res.json({ success: true, data: { ...req.user, skipIntro: user.skipIntro } })
+}
+
+export async function updatePreferences(req: AuthRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ success: false, message: 'Not authenticated' })
+  try {
+    const { skipIntro } = req.body
+    const data: { skipIntro?: boolean } = {}
+    if (typeof skipIntro === 'boolean') data.skipIntro = skipIntro
+    const user = await prisma.user.update({ where: { id: req.user.id }, data, select: { skipIntro: true } })
+    res.json({ success: true, data: user })
+  } catch (err) {
+    res.status(400).json({ success: false, message: 'Failed to update preferences' })
+  }
 }
 
 export async function logout(_req: Request, res: Response) {

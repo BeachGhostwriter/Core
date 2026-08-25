@@ -25,6 +25,7 @@ model User {
   name         String
   role         UserRole
   isActive     Boolean  @default(true)
+  skipIntro    Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

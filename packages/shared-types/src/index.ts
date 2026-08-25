@@ -157,6 +157,7 @@ export interface AuthUser {
   role: UserRole
   clientCode: string
   businessUnitIds: string[]
+  skipIntro?: boolean
 }
 
 export interface LoginRequest {

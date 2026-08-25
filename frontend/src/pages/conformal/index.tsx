@@ -1,7 +1,7 @@
 import { AppLayout } from '../../components/layout/AppLayout'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../services/api'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   ComposedChart, Scatter, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ReferenceLine, Legend,
@@ -28,9 +28,18 @@ function ConformalTooltip({ active, payload }: any) {
   )
 }
 
+const FILTER_STORAGE_KEY = 'core.conformal.filters'
+
 export default function ConformalPage() {
-  const [selectedBuId, setSelectedBuId] = useState('all')
-  const [selectedCategory, setSelectedCategory] = useState('ALL')
+  const savedFilters = (() => {
+    try { return JSON.parse(localStorage.getItem(FILTER_STORAGE_KEY) || '{}') } catch { return {} }
+  })()
+  const [selectedBuId, setSelectedBuId] = useState(savedFilters.buId ?? 'all')
+  const [selectedCategory, setSelectedCategory] = useState(savedFilters.category ?? 'ALL')
+
+  useEffect(() => {
+    localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({ buId: selectedBuId, category: selectedCategory }))
+  }, [selectedBuId, selectedCategory])
 
   const { data: risks = [], isLoading } = useQuery({
     queryKey: ['risks'],

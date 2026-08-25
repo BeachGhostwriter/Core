@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 
 import LoginPage           from '@/pages/auth/login';
+import IntroPage           from '@/pages/intro/index';
 import DashboardPage       from '@/pages/dashboard/index';
 import RadarPage           from '@/pages/radar/index';
 import ForgePage           from '@/pages/forge/index';
@@ -37,6 +38,7 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
+      <Route path="/intro"            element={<ProtectedRoute><IntroPage /></ProtectedRoute>} />
       <Route path="/dashboard"        element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
       <Route path="/radar"            element={<ProtectedRoute><RadarPage /></ProtectedRoute>} />
       <Route path="/forge"            element={<ProtectedRoute><ForgePage /></ProtectedRoute>} />

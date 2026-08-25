@@ -8,6 +8,7 @@ interface AuthContextType {
   isLoading: boolean
   login: (email: string, password: string, clientCode: string) => Promise<void>
   logout: () => void
+  setSkipIntro: (skip: boolean) => Promise<void>
   isAdmin: boolean
   isDivisionHead: boolean
   isRiskOwner: boolean
@@ -38,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('core_token', token)
     api.defaults.headers.common['Authorization'] = `Bearer ${token}`
     setUser(user)
-    navigate('/dashboard')
+    navigate(user.skipIntro ? '/dashboard' : '/intro')
   }
 
   const logout = () => {
@@ -48,9 +49,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     navigate('/login')
   }
 
+  const setSkipIntro = async (skip: boolean) => {
+    setUser((prev) => (prev ? { ...prev, skipIntro: skip } : prev))
+    await api.patch('/auth/preferences', { skipIntro: skip }).catch(() => {})
+  }
+
   return (
     <AuthContext.Provider value={{
-      user, isLoading, login, logout,
+      user, isLoading, login, logout, setSkipIntro,
       isAdmin: user?.role === 'ADMIN',
       isDivisionHead: user?.role === 'DIVISION_HEAD',
       isRiskOwner: user?.role === 'RISK_OWNER',
