@@ -1,6 +1,8 @@
 import { useLocation } from 'react-router-dom'
-import { Bell, RefreshCw } from 'lucide-react'
+import { useState } from 'react'
+import { Bell, FlaskConical, RefreshCw } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { DemoDialog } from '../demo/DemoDialog'
 
 interface PageMeta {
   title: string
@@ -60,6 +62,11 @@ const PAGE_META: Record<string, PageMeta> = {
     title: 'Strategic Objectives',
     description: 'Links risks and opportunities back to the goals they threaten or support, so risk management stays tied to what the organisation is actually trying to achieve.',
   },
+  '/demo-lab': {
+    title: 'Demo workspace',
+    description: 'Change the demo numbers and see the scores recalculate as you type. Save keeps your changes and updates every other page in the demo.',
+    formula: 'EW-TTS = L × I_score × V × (1 + A·e^(α·t)) × γ × [1 + 2·ψ³] × ensemble × coherence × phase    ψ = expected loss ÷ (4 × threshold)',
+  },
   '/admin/users': {
     title: 'User Management',
     description: 'Manage who has access to this platform and at what permission level.',
@@ -80,7 +87,8 @@ const PAGE_META: Record<string, PageMeta> = {
 
 export function TopBar() {
   const location = useLocation()
-  const { user } = useAuth()
+  const { user, isAdmin, isDemo } = useAuth()
+  const [demoOpen, setDemoOpen] = useState(false)
   const meta = PAGE_META[location.pathname] ?? { title: 'CORE Performance Enhancement', description: '' }
   return (
     <header className="bg-white border-b border-gray-200 flex-shrink-0">
@@ -97,6 +105,11 @@ export function TopBar() {
           )}
         </div>
         <div className="flex items-center gap-2 flex-shrink-0 pt-1">
+          {isAdmin && !isDemo && (
+            <button type="button" onClick={() => setDemoOpen(true)} className="btn-primary whitespace-nowrap">
+              <FlaskConical className="w-4 h-4" /> Load demo data
+            </button>
+          )}
           <button className="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100">
             <Bell className="w-4 h-4" />
           </button>
@@ -108,6 +121,7 @@ export function TopBar() {
           </span>
         </div>
       </div>
+      {demoOpen && <DemoDialog onClose={() => setDemoOpen(false)} />}
     </header>
   )
 }

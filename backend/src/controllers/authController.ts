@@ -1,25 +1,11 @@
 import { Request, Response } from 'express'
-import bcrypt from 'bcryptjs'
-import crypto from 'crypto'
 import jwt from 'jsonwebtoken'
 import { prisma } from '../config/db'
 import { config } from '../config/env'
+import { verifyPassword } from '../utils/password'
+import { demoLogin } from '../demo/service'
 import type { AuthRequest } from '../middleware/auth'
 import { clientCodeFromBusinessUnitCode, normaliseClientCode } from '../middleware/auth'
-
-// Some users were migrated from an earlier scrypt-hashed login system
-// (format: "salt:hashHex") rather than created here with bcrypt. Accept both.
-async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
-  if (storedHash.startsWith('$2')) {
-    return bcrypt.compare(password, storedHash)
-  }
-  const [salt, hashHex] = storedHash.split(':')
-  if (!salt || !hashHex) return false
-  const hash = crypto.scryptSync(password, salt, 64)
-  const storedBuf = Buffer.from(hashHex, 'hex')
-  if (storedBuf.length !== hash.length) return false
-  return crypto.timingSafeEqual(storedBuf, hash)
-}
 
 export async function login(req: Request, res: Response) {
   try {
@@ -33,7 +19,12 @@ export async function login(req: Request, res: Response) {
     })
     if (!user || !user.isActive) return res.status(401).json({ success: false, message: 'Invalid credentials' })
     const valid = await verifyPassword(password, user.passwordHash)
-    if (!valid) return res.status(401).json({ success: false, message: 'Invalid credentials' })
+    if (!valid) {
+      // The demo workspace has its own password, accepted here for admins with client code DEMO.
+      const demo = user.role === 'ADMIN' ? await demoLogin(email, password, tenantCode) : null
+      if (demo) return res.json({ success: true, data: demo })
+      return res.status(401).json({ success: false, message: 'Invalid credentials' })
+    }
 
     const scopedMemberships = user.businessUnitMemberships.filter((m: any) => {
       const code = clientCodeFromBusinessUnitCode(m.businessUnit.code)

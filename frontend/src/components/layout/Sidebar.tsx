@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext'
 import {
   LayoutDashboard, Radar, Flame, TrendingUp, ShieldAlert,
   Network, BarChart3, Target, Clock, Activity, Settings,
-  Users, Building2, Sliders, BookOpen, ChevronRight
+  Users, Building2, Sliders, BookOpen, ChevronRight, FlaskConical
 } from 'lucide-react'
 
 const navSections = [
@@ -51,10 +51,16 @@ const adminSection = {
   ],
 }
 
+const demoSection = {
+  label: 'Demo',
+  items: [{ href: '/demo-lab', label: 'Demo workspace', icon: FlaskConical }],
+}
+
 export function Sidebar() {
   const location = useLocation()
-  const { user, logout, isAdmin } = useAuth()
-  const sections = isAdmin ? [...navSections, adminSection] : navSections
+  const { user, logout, isAdmin, isDemo } = useAuth()
+  const base = isAdmin ? [...navSections, adminSection] : navSections
+  const sections = isDemo ? [demoSection, ...base] : base
 
   const NavItem = ({ href, label, icon: Icon }: { href: string; label: string; icon: any }) => {
     const active = location.pathname === href || location.pathname.startsWith(href + '/')

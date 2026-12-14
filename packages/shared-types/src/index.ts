@@ -158,6 +158,7 @@ export interface AuthUser {
   clientCode: string
   businessUnitIds: string[]
   skipIntro?: boolean
+  demo?: boolean
 }
 
 export interface LoginRequest {

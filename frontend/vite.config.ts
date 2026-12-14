@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@portfolio': path.resolve(__dirname, '../packages/radar-engine/src/portfolio.ts'),
       'shared-types': path.resolve(__dirname, '../packages/shared-types/src'),
     },
   },

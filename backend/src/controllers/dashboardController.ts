@@ -1,6 +1,7 @@
 import { Response } from 'express'
 import { prisma } from '../config/db'
 import { AuthRequest } from '../middleware/auth'
+import { isDemoRequest } from '../demo/context'
 import { strategicPosture } from 'forge-engine'
 import type { DashboardMetrics } from 'shared-types'
 
@@ -26,7 +27,15 @@ export async function getDashboard(req: AuthRequest, res: Response) {
       _avg: { cohFactor: true, phaseIndex: true },
     })
 
-    const ri = latestResilience?.resilienceIndex ?? 0.5
+    let ri = latestResilience?.resilienceIndex ?? 0.5
+    if (isDemoRequest() && buFilter.length > 1) {
+      // Many units in view: average each unit's latest snapshot instead of showing just one of them.
+      const latest = await prisma.resilienceSnapshot.findMany({
+        where: { businessUnitId: { in: buFilter } }, distinct: ['businessUnitId'],
+        orderBy: [{ businessUnitId: 'asc' }, { reportingPeriod: 'desc' }], select: { resilienceIndex: true },
+      })
+      if (latest.length) ri = latest.reduce((s, x) => s + x.resilienceIndex, 0) / latest.length
+    }
     const smi = latestResilience?.smi ?? 0.5
     const posture = strategicPosture(ri, smi)
 

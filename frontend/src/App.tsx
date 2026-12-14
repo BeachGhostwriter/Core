@@ -15,6 +15,7 @@ import LongTermRisksPage   from '@/pages/long-term-risks/index';
 import ConformalPage       from '@/pages/conformal/index';
 import CalibrationPage     from '@/pages/calibration/index';
 import ObjectivesPage      from '@/pages/objectives/index';
+import DemoLabPage         from '@/pages/demo-lab/index';
 import AdminUsersPage      from '@/pages/admin/users/index';
 import AdminBUsPage        from '@/pages/admin/business-units/index';
 import AdminParamsPage     from '@/pages/admin/parameters/index';
@@ -31,6 +32,11 @@ const ProtectedRoute = ({ children, adminOnly = false }: { children: JSX.Element
 const AdminRoute = ({ children }: { children: JSX.Element }) => (
   <ProtectedRoute adminOnly>{children}</ProtectedRoute>
 );
+
+const DemoRoute = ({ children }: { children: JSX.Element }) => {
+  const { isDemo } = useAuth();
+  return <ProtectedRoute>{isDemo ? children : <Navigate to="/dashboard" replace />}</ProtectedRoute>;
+};
 
 function AppRoutes() {
   return (
@@ -51,6 +57,8 @@ function AppRoutes() {
       <Route path="/conformal"        element={<ProtectedRoute><ConformalPage /></ProtectedRoute>} />
       <Route path="/calibration"      element={<ProtectedRoute><CalibrationPage /></ProtectedRoute>} />
       <Route path="/objectives"       element={<ProtectedRoute><ObjectivesPage /></ProtectedRoute>} />
+
+      <Route path="/demo-lab"         element={<DemoRoute><DemoLabPage /></DemoRoute>} />
 
       <Route path="/admin/users"          element={<AdminRoute><AdminUsersPage /></AdminRoute>} />
       <Route path="/admin/business-units" element={<AdminRoute><AdminBUsPage /></AdminRoute>} />

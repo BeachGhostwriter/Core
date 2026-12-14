@@ -258,3 +258,5 @@ export function shouldHandoffToForge(metrics: {
   if (metrics.velocityVariance < 0.1) criteria.push('Velocity variance < 10% over 3 periods')
   return { handoff: criteria.length >= 2, triggeredCriteria: criteria }
 }
+
+export * from './portfolio'

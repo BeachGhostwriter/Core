@@ -3,6 +3,7 @@ import { prisma } from '../config/db'
 import { AuthRequest } from '../middleware/auth'
 import { RiskCalculationService } from '../services/engines/riskCalculationService'
 import { userCanAccessBusinessUnit } from '../middleware/auth'
+import { scalarFields } from '../utils/scalars'
 
 const calcService = new RiskCalculationService()
 
@@ -49,7 +50,7 @@ export async function updateCrisis(req: AuthRequest, res: Response) {
       return res.status(403).json({ success: false, message: 'Forbidden' })
     }
 
-    const data = req.body
+    const data = scalarFields(req.body)
     const computed = await calcService.computeForge({
       ...data,
       responseEffectiveness: data.responseEffectiveness ?? 0.5,

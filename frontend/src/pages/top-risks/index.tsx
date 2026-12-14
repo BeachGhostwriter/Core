@@ -39,7 +39,7 @@ export default function TopRisksPage() {
 
   const filtered = (risks as any[])
     .filter(r => selectedBuId === 'all' || r.businessUnitId === selectedBuId)
-    .sort((a, b) => (b.ttsCurrent ?? 0) - (a.ttsCurrent ?? 0))
+    .sort((a, b) => (b.ttsCurrent ?? b.ewTts ?? 0) - (a.ttsCurrent ?? a.ewTts ?? 0))
     .slice(0, 10)
 
   return (
@@ -103,9 +103,9 @@ export default function TopRisksPage() {
                       <td className="px-3 py-2.5 font-mono font-bold text-red-700">{r.ttsCurrent?.toFixed(2) ?? '—'}</td>
                       <td className="px-3 py-2.5 font-mono">{r.ewTts?.toFixed(2) ?? '—'}</td>
                       <td className="px-3 py-2.5">
-                        {r.severity && (
-                          <span className={`badge ${SEVERITY_COLORS[r.severity] ?? 'bg-gray-100 text-gray-700'}`}>
-                            {r.severity}
+                        {(r.severity ?? r.priority) && (
+                          <span className={`badge ${SEVERITY_COLORS[r.severity ?? r.priority] ?? 'bg-gray-100 text-gray-700'}`}>
+                            {r.severity ?? r.priority}
                           </span>
                         )}
                       </td>

@@ -16,6 +16,7 @@ import { calibrationRoutes } from './routes/calibration'
 import { aggregationRoutes } from './routes/aggregation'
 import { objectivesRoutes } from './routes/objectives'
 import { interactionsRoutes } from './routes/interactions'
+import { demoRoutes, passwordLimiter } from './demo/routes'
 import { errorHandler } from './middleware/errorHandler'
 import { requestLogger } from './middleware/requestLogger'
 import { logger } from './utils/logger'
@@ -31,7 +32,9 @@ app.use(express.json({ limit: '10mb' }))
 app.use(express.urlencoded({ extended: true }))
 app.use(requestLogger)
 
+app.use('/api/auth/login',   passwordLimiter)
 app.use('/api/auth',         authRoutes)
+app.use('/api/demo',         demoRoutes)
 app.use('/api/dashboard',    dashboardRoutes)
 app.use('/api/risks',        riskRoutes)
 app.use('/api/crises',       crisesRoutes)

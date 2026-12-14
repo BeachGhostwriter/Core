@@ -2,6 +2,7 @@ import { Response } from 'express'
 import { prisma } from '../config/db'
 import { AuthRequest } from '../middleware/auth'
 import { userCanAccessBusinessUnit } from '../middleware/auth'
+import { scalarFields } from '../utils/scalars'
 
 export async function listOpportunities(req: AuthRequest, res: Response) {
   try {
@@ -43,7 +44,7 @@ export async function updateOpportunity(req: AuthRequest, res: Response) {
       return res.status(403).json({ success: false, message: 'Forbidden' })
     }
 
-    const data = req.body
+    const data = scalarFields(req.body)
     data.upsideScore = Math.min(10, Math.max(1, 2 * Math.log((data.upsideEur ?? 0) + 1)))
     data.expectedValue = (data.probability ?? 0) * (data.upsideEur ?? 0)
     const opp = await prisma.opportunity.update({ where: { id: req.params.id }, data })
