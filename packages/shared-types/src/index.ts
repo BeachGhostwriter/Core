@@ -1,4 +1,4 @@
-// Shared TypeScript types for CORE v7 platform
+// Shared TypeScript types for CORE platform — methodology v4.1 (December 2026)
 
 export type UserRole = 'ADMIN' | 'DIVISION_HEAD' | 'RISK_OWNER' | 'VIEWER'
 
@@ -17,8 +17,19 @@ export interface CoreInputs {
   velocity: number            // V = 1/TTI
   amplification: number       // A ∈ [0,3]
   accelerationRate: number    // α
-  propagationRatio: number    // v/v_max ∈ [0,0.99]
+  propagationRatio: number    // v/v_max ∈ [0,0.99] (legacy direct input; see responseTimeYears / cii)
   timeQuarters?: number       // t (quarters elapsed)
+
+  // ── v4.1 additions (all optional; when supplied they replace the legacy inputs) ──
+  impactScore?: number        // I on 0–10; if absent derived from impactEur via EBITDA bands
+  nonFinancialBand?: number   // 1–5 → score 2·band − 1; I = max(I_fin, I_nonfin)
+  preventiveControls?: Array<{ strength: number; quality: number }>   // reduce L
+  mitigatingControls?: Array<{ strength: number; quality: number }>   // reduce impact
+  ttiHistory?: number[]       // TTI in years, k = 0 (benchmark) … current
+  alpha0?: number             // benchmark acceleration per quarter
+  responseTimeYears?: number  // planned response time T_resp
+  cii?: number                // Culture Inertia Index (0 agile … 1 inert)
+  cascade?: { nDownstream: number; avgSeverity01: number; pTransmission: number } // A = min(3, N·S̄·P)
 }
 
 export interface CalibrationParams {
@@ -31,8 +42,19 @@ export interface CalibrationParams {
   ttsHorizon: number          // TTS appetite horizon
   kappaCoh: number            // κ_coh coherence coupling
   alphaWeight: number         // Industry/maturity weight α
-  asymmetryFactor: number     // Opportunity threshold multiplier
+  asymmetryFactor: number     // Opportunity threshold multiplier: OT = RA × AF
+
+  // ── v4.1 additions (optional; defaults in core-engine DEFAULT_CALIBRATION) ──
+  criticalThresholdEur?: number   // CT, €M — impact band base b = CT^(1/4)
+  aRef?: number                   // Phase Index curvature reference (0.25)
+  cvRef?: number                  // Phase Index CV reference (0.25)
+  credN0?: number                 // credibility constant n0 (2)
+  dtYears?: number                // review interval Δt in years (0.25)
+  psi0?: number                   // initial system load (0.5)
+  crisisMultiple?: number         // Crisis Horizon at TTS = 3 × RA
 }
+// NOTE v4.1: ttsHorizon is now the risk appetite RA on the TTS scale (default 5.0);
+// psiC is normalised to 1 (ψ = weighted previous-period TTS / RA); delta default 0.25.
 
 // ── CORE TTS Result ─────────────────────────────
 
@@ -43,8 +65,15 @@ export interface TTSResult {
   afterLorentz: number        // amplified / √(1-(v/v_max)²)
   criticalityMultiplier: number // 1+β×(ψ/ψ_c)^γ
   tts: number                 // Final TTS
-  impactScore: number         // MIN(10, MAX(1, 2×LN(€M+1)))
-  expectedLoss: number        // P × I_€M
+  impactScore: number         // I = max(2·log_b(€M), nonfinancial) — EBITDA bands (v4.1)
+  expectedLoss: number        // EaR = L × €M
+
+  // v4.1 additions
+  residualTts?: number        // TTS on residual L and impact (after controls)
+  residualExpectedLoss?: number
+  growthFactor?: number       // G
+  accelerationUsed?: number   // α_k (credibility-weighted)
+  propagationRatioUsed?: number
 }
 
 // ── RADAR EW-TTS Result ─────────────────────────
@@ -53,10 +82,10 @@ export interface RadarResult extends TTSResult {
   ensembleMean: number        // ⟨TTS_ensemble⟩
   ensembleStd: number         // σ_ensemble
   coherenceFactor: number     // 1 + κ_coh × √(Σ|ρᵢⱼ|²)
-  phaseProximity: number      // exp(-(d/d_critical)²)
-  ewTts: number               // EW-TTS = ensemble × coherence × phase
-  ewTtsLorentz: number        // Lorentz-adjusted EW-TTS
-  phaseIndex: number          // |d²⟨TTS⟩/dt²| + σ/μ
+  phaseProximity: number      // v4.1: exp(−(max(0,1−EW/RA)/0.5)²) — diagnostic only
+  ewTts: number               // v4.1: EW-TTS = ⟨TTS_ensemble⟩ × Coherence_i
+  ewTtsLorentz: number        // deprecated in v4.1 — equals ewTts (kept for API compatibility)
+  phaseIndex: number          // v4.1: max(0, Δ²TTS/TTS)/a_ref + CV/CV_ref
   freedomIndex: number        // F(t) ∈ [0,1]
   freedomTemporal: number
   freedomStructural: number
@@ -93,13 +122,19 @@ export interface ForgeResult {
   backcast50: number
   backcast75: number
   backcast95: number
+
+  // v4.1 additions
+  anchorKh?: number           // k_h = EW-TTS(handoff) / R-TTS_raw(handoff)
+  rTtsRaw?: number
+  rTtsResidual?: number       // R-TTS × (1 − CI)
+  containmentIndex?: number
 }
 
 // ── Resilience ──────────────────────────────────
 
 export interface ResilienceInputs {
   controls: Array<{ strength: number; quality: number }>
-  budget: { available: number; required: number; decisionLagDays: number; historicalSuccessRate: number }
+  budget: { available: number; required: number; decisionLagDays: number; historicalSuccessRate: number; targetLagDays?: number }
   team: { expertise: number; fteDeploys: number; fteRequired: number }
   redundancy: { rFactor: number; rto: number; art: number }
 }
@@ -122,14 +157,15 @@ export interface SMIInputs {
 export interface SMIResult {
   smi: number
   strategicPosture: StrategicPosture
+  prosilience?: number        // PSI = √(RI·SMI)·(0.8 + 0.04·AC)
 }
 
 // ── CCORD Conformal mapping ─────────────────────
 
 export interface ConformalPoint {
   quarter: string
-  tConf: number               // t_conf = tanh(t_raw × κ_t)
-  xConf: number               // x_conf = tanh(score) × (S - t)
+  tConf: number               // v4.1: T = (tanh(t+x) + tanh(t−x))/2
+  xConf: number               // v4.1: X = (tanh(t+x) − tanh(t−x))/2; risk x = −ln(1+TTS/RA) (left)
   type: 'RISK' | 'OPPORTUNITY'
   boundary: 'VALID' | 'OUTSIDE'
   tRaw: number

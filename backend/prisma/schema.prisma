@@ -89,12 +89,12 @@ model Calibration {
 
   // CORE global parameters
   vMax            Float  @default(1.0)   // Max propagation velocity
-  psiC            Float  @default(5.0)   // Critical threshold ψ_c
+  psiC            Float  @default(1.0)   // Critical threshold ψ_c (v4.1: ψ normalised, ψ_c = 1)
   beta            Float  @default(2.0)   // Criticality amplification β
   gamma           Float  @default(3.0)   // Criticality exponent γ
   alpha           Float  @default(0.15)  // Acceleration rate α
-  delta           Float  @default(1.0)   // FORGE sigmoid width δ
-  ttsHorizon      Float  @default(16.67) // Risk appetite TTS horizon
+  delta           Float  @default(0.25)  // FORGE sigmoid width δ (v4.1)
+  ttsHorizon      Float  @default(5.0)   // Risk appetite RA on the TTS scale (v4.1)
   kappaCoh        Float  @default(0.2)   // Coherence coupling κ_coh
   alphaWeight     Float  @default(0.5)   // Industry/maturity balance α
   asymmetryFactor Float  @default(1.4)   // Opportunity threshold multiplier

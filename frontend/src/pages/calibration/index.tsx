@@ -5,8 +5,8 @@ import { useState, useEffect } from 'react'
 import { Sliders, Save, RefreshCw, Info } from 'lucide-react'
 
 const DEFAULTS = {
-  vMax: 1.0, psiC: 5.0, beta: 2.0, gamma: 3.0, alpha: 0.15,
-  delta: 1.0, ttsHorizon: 16.67, kappaCoh: 0.2, alphaWeight: 0.5, asymmetryFactor: 1.4,
+  vMax: 1.0, psiC: 1.0, beta: 2.0, gamma: 3.0, alpha: 0.15,
+  delta: 0.25, ttsHorizon: 5.0, kappaCoh: 0.2, alphaWeight: 0.5, asymmetryFactor: 1.4,
   ceWeight: 0.35, tcWeight: 0.30, rcWeight: 0.25, srWeight: 0.10,
   orgSize: '', sector: '', riskMaturity: '', reportingPeriod: '', timeHorizon: '',
 }

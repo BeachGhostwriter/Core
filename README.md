@@ -44,7 +44,7 @@ npm run db:migrate      # Run Prisma migrations
 ### 4. Import Excel data
 ```bash
 # Copy your Excel file:
-cp /path/to/CORE_v7_Integrated.xlsx backend/data/
+cp /path/to/CORE_v8_Integrated.xlsx backend/data/
 
 npm run import:excel    # Seeds DB from Excel
 ```
@@ -69,33 +69,38 @@ Open http://localhost:3000 and log in with the admin credentials from your .env.
 
 ---
 
-## Mathematical Engines
+## Mathematical Engines (methodology v4.1, December 2026)
 
-### CORE Engine (`packages/core-engine`)
-Base TTS formula from CORE white paper Section 3:
+All three engines implement the v4.1 white papers. `tests/v41-worked-examples.test.js` checks them
+against the worked examples printed in the papers (run after building the packages).
+
+### CORE Engine (`packages/core-engine`) — CORE paper §3–6
 ```
-TTS(t) = {[L(t) × I(t) × V(t) × (1 + A × exp(α·t))] / √(1−(v/v_max)²)} × [1+β×(ψ/ψ_c)^γ]
+TTS(t) = {[L × I × V × (1 + A × G(t))] / √(1 − (v/v_max)²)} × [1 + β × (ψ/ψ_c)^γ]
+I       = max(2·log_b(€M), 2·band_nonfin − 1),  b = CT^(1/4)          (EBITDA bands)
+V       = 1/TTI;  α_k = Z·mean(α_obs) + (1 − Z)·α₀;  G_k = G_(k−1)·exp(α_k·Δt)
+v/v_max = T_resp·(1 + CII)/TTI                                       (culture)
+A       = min(3, N·S̄·P);  ψ = Σw·TTS_(k−1)/Σw/RA, ψ_c = 1
+Phase Index = max(0, Δ²TTS/TTS_(k−1))/0.25 + CV/0.25                 (diagnostic, not a multiplier)
+OT = RA × AF;  CCORD: X = (tanh(t+x) − tanh(t−x))/2, T = (tanh(t+x) + tanh(t−x))/2
 ```
 
-### RADAR Engine (`packages/radar-engine`)
-Early Warning TTS from RADAR white paper Section 4:
+### RADAR Engine (`packages/radar-engine`) — RADAR paper §3–9
 ```
-EW-TTS(t) = ⟨TTS_ensemble(t)⟩ × Coherence_Factor × Phase_Proximity
+SSS    = R × (0.35·P + 0.35·C + 0.30·M)                              (signal intake)
+EW-TTS = ⟨TTS_ensemble⟩ × Coherence_i,  Coherence_i = 1 + κ√(Σ_(j≠i) ρ_ij²)
 ```
-- Monte Carlo: N=500 simulations with Palmer noise
-- Coherence Factor: risk cascade synchronisation
-- Phase Proximity: Gaussian decay from critical threshold
+- Monte Carlo: relative, mean-preserving Palmer noise on L, I, V, A, α, v/v_max; seedable RNG
+- Phase Proximity = exp(−(max(0, 1 − EW/RA)/0.5)²) — diagnostic only
+- Urgency UI = (EW/RA)(1 + PI)·min(1, T_resp,eff/T_remaining); handoff = any 2 of 4 criteria
 
-### FORGE Engine (`packages/forge-engine`)
-Bounded R-TTS from FORGE white paper Section 3:
+### FORGE Engine (`packages/forge-engine`) — FORGE paper §3–7
 ```
-R-TTS = [L(t) × I(t) × log₂(1+V) × (1+A×min(exp(αt),20))]
-        / √(1−min(v/v_m,0.95)²) × [1+β×σ((ψ−ψ_c)/δ)]
+R-TTS_raw = [L × I × log₂(1+V) × (1 + A·min(G,20))] / √(1 − min(v/v_max,0.95)²) × [1 + 2β·σ((ψ−1)/δ)]
+R-TTS     = k_h × R-TTS_raw  (k_h fixed at handoff);  R-TTS_res = R-TTS × (1 − CI)
 ```
-- Bounded velocity, capped amplification, soft-capped Lorentz
-- Sigmoid criticality for smooth resource escalation
-- Resilience Index (RI) with 4 components
-- Backcasting milestones
+- Resilience Index on 0–1 (RC uses target/actual lag); posture RI × SMI at 0.55; PSI = √(RI·SMI)(0.8 + 0.04·AC)
+- Milestones 0.7·peak / 0.3·peak / 2·baseline / 0.8·baseline; Decision Outcome Ratio = Outcome / Par
 
 ---
 

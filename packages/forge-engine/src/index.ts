@@ -1,291 +1,224 @@
 /**
- * FORGE Engine — Deterministic Response TTS with Bounded Functions
- * Implements: White Paper FORGE v4.0
+ * FORGE Engine — Focused Organisational Response, Growth and Exploitation
+ * Implements: White Paper FORGE© v4.1 (December 2026)
  *
- * R-TTS = [L(t) × I(t) × log₂(1+V) × (1+A×min(exp(αt),20))]
- *         / √(1−min(v/v_m,0.95)²) × [1+β×σ((ψ−ψ_c)/δ)]
+ * R-TTS_raw = [L × I × log₂(1+V) × (1 + A·min(G,20))] / √(1 − min(v/v_max,0.95)²) × [1 + 2β·σ((ψ−ψ_c)/δ)]
+ * R-TTS     = k_h × R-TTS_raw,   k_h = EW-TTS(handoff) / R-TTS_raw(handoff)  (smooth handoff)
+ * R-TTS_res = R-TTS × (1 − CI),  CI = 1 − ∏(1 − s·q) of response actions (default RI)
  */
 
-import { normaliseImpact, DEFAULT_CALIBRATION } from 'core-engine'
+import { normaliseImpact, DEFAULT_CALIBRATION, urgencyIndex as coreUrgency, urgencyClass as coreUrgencyClass, controlEffectiveness as coreCE } from 'core-engine'
 import type { CoreInputs, CalibrationParams, ForgeResult, ResilienceInputs, ResilienceResult, SMIInputs, SMIResult, UrgencyClass, StrategicPosture } from 'shared-types'
 
-// ── Bounded functions (FORGE Section 3) ─────────────────────
+// ── Bounded functions (FORGE §3) ─────────────────────────────
 
-/**
- * 3.1 Bounded Velocity: log₂(1+V)
- * Reduces oversensitivity. V=10 → 3.46 (vs 10 raw)
- */
+/** 3.1 Bounded velocity log₂(1+V). */
 export function boundedVelocity(v: number): number {
   return Math.log2(1 + Math.max(0, v))
 }
 
-/**
- * 3.2 Bounded Amplification: min(exp(αt), 20)
- * Caps exponential growth at 20× to prevent numerical overflow
- */
-export function boundedAmplification(accelerationRate: number, timeQuarters: number): number {
-  return Math.min(Math.exp(accelerationRate * timeQuarters), 20)
+/** 3.2 Bounded growth min(G, 20); legacy call (α, t) computes G = exp(α·t). */
+export function boundedAmplification(accelerationRateOrG: number, timeQuarters?: number): number {
+  const G = timeQuarters === undefined ? accelerationRateOrG : Math.exp(accelerationRateOrG * timeQuarters)
+  return Math.min(G, 20)
 }
 
-/**
- * 3.3 Soft-Capped Lorentz: min(v/v_max, 0.95) → max factor ≈ 3.20
- * 1/√(1 − 0.95²) = 1/√(0.0975) ≈ 3.20
- */
+/** 3.3 Soft-capped inertia 1/√(1 − min(v/v_max, 0.95)²) — max ≈ 3.20. */
 export function softCapLorentz(propagationRatio: number): number {
-  const vRatioCapped = Math.min(propagationRatio, 0.95)
-  return 1 / Math.sqrt(1 - vRatioCapped * vRatioCapped)
+  const r = Math.min(propagationRatio, 0.95)
+  return 1 / Math.sqrt(1 - r * r)
 }
 
-/**
- * 3.4 Sigmoid Criticality: σ((ψ−ψ_c)/δ)
- * Smooth S-curve transition (vs sharp power-law in RADAR)
- * σ(x) = 1/(1+exp(−x))
- */
-export function sigmoidCriticality(
-  systemCriticality: number,
-  psiC: number = 5.0,
-  delta: number = 1.0,
-): number {
-  const x = (systemCriticality - psiC) / delta
-  return 1 / (1 + Math.exp(-x))
+/** 3.4 Sigmoid σ((ψ−ψ_c)/δ); the multiplier is 1 + 2β·σ, equal to CORE's 1 + β at ψ = ψ_c. */
+export function sigmoidCriticality(systemCriticality: number, psiC: number = 1.0, delta: number = 0.25): number {
+  return 1 / (1 + Math.exp(-(systemCriticality - psiC) / delta))
 }
 
-/**
- * Full R-TTS calculation — FORGE bounded variant
- */
+/** R-TTS (raw, unanchored). Accepts v4.1 inputs (impactScore, growth) or legacy inputs. */
 export function calculateRTTS(
-  inputs: CoreInputs,
-  calib: CalibrationParams = DEFAULT_CALIBRATION,
-  systemCriticality: number = 0,
+  inputs: CoreInputs & { growth?: number },
+  calibIn: CalibrationParams = DEFAULT_CALIBRATION,
+  systemCriticality: number = DEFAULT_CALIBRATION.psi0!,
   timeQuarters: number = 0,
 ): { rTts: number; boundedV: number; boundedAmp: number; lorentzFactor: number; sigmoid: number; impactScore: number; expectedLoss: number } {
-  const { probability, impactEur, velocity, amplification, accelerationRate, propagationRatio } = inputs
-  const { psiC, beta, delta } = calib
-
-  const impactScore = normaliseImpact(impactEur)
-  const expectedLoss = probability * impactEur
-
-  const bv = boundedVelocity(velocity)
-  const ba = boundedAmplification(accelerationRate, timeQuarters)
-  const lf = softCapLorentz(propagationRatio)
-  const sc = sigmoidCriticality(systemCriticality, psiC, delta)
-
-  // R-TTS = [L × I × log₂(1+V) × (1+A×min(exp(αt),20))] / Lorentz × [1+β×sigmoid]
-  const numerator = probability * impactEur * bv * (1 + amplification * ba)
-  const rTts = (numerator * lf) * (1 + beta * sc)
-
-  return { rTts, boundedV: bv, boundedAmp: ba, lorentzFactor: lf, sigmoid: sc, impactScore, expectedLoss }
+  const c = { ...DEFAULT_CALIBRATION, ...calibIn }
+  const impactScore = inputs.impactScore ?? normaliseImpact(inputs.impactEur, c.criticalThresholdEur)
+  const bv = boundedVelocity(inputs.velocity)
+  const ba = inputs.growth !== undefined ? boundedAmplification(inputs.growth) : boundedAmplification(inputs.accelerationRate, timeQuarters)
+  const lf = softCapLorentz(inputs.propagationRatio)
+  const sc = sigmoidCriticality(systemCriticality, c.psiC, c.delta)
+  const rTts = inputs.probability * impactScore * bv * (1 + inputs.amplification * ba) * lf * (1 + 2 * c.beta * sc)
+  return { rTts, boundedV: bv, boundedAmp: ba, lorentzFactor: lf, sigmoid: sc, impactScore, expectedLoss: inputs.probability * inputs.impactEur }
 }
 
-// ── Urgency Index (FORGE Section 4.1) ───────────────────────
+/** 3.5 Handoff anchor k_h = EW-TTS(t_h) / R-TTS_raw(t_h). Fixed at handoff, never recalculated. */
+export function handoffAnchor(ewTtsAtHandoff: number, rTtsRawAtHandoff: number): number {
+  return rTtsRawAtHandoff > 0 ? ewTtsAtHandoff / rTtsRawAtHandoff : 1
+}
+
+// ── Urgency (FORGE §6.1 — identical to RADAR) ────────────────
 
 /**
- * U(t) = R-TTS(t) × (1 + V(t)) × (1 − T_remain/T_total)
+ * v4.1: UI = (R-TTS_res / RA) × (1 + Phase Index) × min(1, T_resp,eff / T_remaining).
+ * Legacy signature (rTts, velocity, tRemain, tTotal) is still accepted: velocity is ignored
+ * (it is already inside R-TTS) and time pressure falls back to 1 − tRemain/tTotal.
  */
-export function urgencyIndex(rTts: number, velocity: number, tRemain: number, tTotal: number): number {
-  const timePressure = tTotal > 0 ? Math.max(0, 1 - tRemain / tTotal) : 1
-  return rTts * (1 + velocity) * timePressure
+export function urgencyIndex(rTts: number, _velocity: number, tRemain: number, tTotal: number, riskAppetite: number = DEFAULT_CALIBRATION.ttsHorizon, phaseIdx: number = 0, responseTimeEff?: number): number {
+  if (responseTimeEff !== undefined) return coreUrgency(rTts, riskAppetite, phaseIdx, responseTimeEff, tRemain)
+  const tp = tTotal > 0 ? Math.max(0, 1 - tRemain / tTotal) : 1
+  return (rTts / riskAppetite) * (1 + Math.max(0, phaseIdx)) * tp
 }
 
 export function urgencyClass(urgency: number): UrgencyClass {
-  if (urgency >= 200) return 'Emergency'
-  if (urgency >= 50) return 'Crisis'
-  if (urgency >= 10) return 'Accelerated'
-  return 'Standard'
+  return coreUrgencyClass(urgency)
 }
 
-// ── Resilience Index (FORGE Section 4.2) ────────────────────
+// ── Resilience Index (FORGE §6.2, 0–1 scale) ─────────────────
 
-/**
- * 4.2.1 Control Effectiveness: CE = 1 − ∏(1 − sᵢ × qᵢ)
- */
 export function controlEffectiveness(controls: Array<{ strength: number; quality: number }>): number {
-  if (controls.length === 0) return 0
-  const product = controls.reduce((prod, c) => prod * (1 - c.strength * c.quality), 1)
-  return 1 - product
+  return controls.length === 0 ? 0 : coreCE(controls)
 }
 
-/**
- * 4.2.2 Response Capacity: RC = (Budget_Available/Budget_Required) × (1/Decision_Lag_days) × Success_Rate
- */
-export function responseCapacity(
-  budgetAvailable: number,
-  budgetRequired: number,
-  decisionLagDays: number,
-  historicalSuccessRate: number,
-): number {
+/** RC = min(1, budget ratio) × min(1, target lag / lag) × success rate (v4.0 used 1/lag in days). */
+export function responseCapacity(budgetAvailable: number, budgetRequired: number, decisionLagDays: number, historicalSuccessRate: number, targetLagDays: number = 7): number {
   const budgetRatio = budgetRequired > 0 ? Math.min(1, budgetAvailable / budgetRequired) : 0
-  const lagFactor = decisionLagDays > 0 ? 1 / decisionLagDays : 0
+  const lagFactor = decisionLagDays > 0 ? Math.min(1, targetLagDays / decisionLagDays) : 1
   return budgetRatio * lagFactor * historicalSuccessRate
 }
 
-/**
- * 4.2.3 Team Capability: TC = (Expertise/5) × (FTE_Deployed/FTE_Required)
- */
 export function teamCapability(expertise: number, fteDeploys: number, fteRequired: number): number {
-  const expertiseFactor = Math.min(1, expertise / 5)
-  const staffingFactor = fteRequired > 0 ? Math.min(1, fteDeploys / fteRequired) : 0
-  return expertiseFactor * staffingFactor
+  return Math.min(1, expertise / 5) * (fteRequired > 0 ? Math.min(1, fteDeploys / fteRequired) : 0)
 }
 
-/**
- * 4.2.4 System Redundancy: SR = (1 − 1/R_factor) × MIN(1, RTO/ART)
- * Single point of failure (R=1) → SR = 0
- */
 export function systemRedundancy(rFactor: number, rto: number, art: number): number {
-  const redundancyBase = rFactor > 0 ? 1 - 1 / rFactor : 0
-  const recoveryFactor = art > 0 ? Math.min(1, rto / art) : 0
-  return redundancyBase * recoveryFactor
+  return (rFactor > 0 ? 1 - 1 / rFactor : 0) * (art > 0 ? Math.min(1, rto / art) : 0)
 }
 
-/**
- * 4.2.5 Combined Resilience Index: RI = 0.35×CE + 0.30×TC + 0.25×RC + 0.10×SR
- */
-export function resilienceIndex(
-  inputs: ResilienceInputs,
-  calib: CalibrationParams = DEFAULT_CALIBRATION,
-): ResilienceResult {
-  const { ceWeight, tcWeight, rcWeight, srWeight } = calib as any
-  const weights = {
-    ce: ceWeight ?? 0.35,
-    tc: tcWeight ?? 0.30,
-    rc: rcWeight ?? 0.25,
-    sr: srWeight ?? 0.10,
-  }
-
+export function resilienceIndex(inputs: ResilienceInputs, calib: CalibrationParams = DEFAULT_CALIBRATION): ResilienceResult {
+  const w = { ce: (calib as any).ceWeight ?? 0.35, tc: (calib as any).tcWeight ?? 0.30, rc: (calib as any).rcWeight ?? 0.25, sr: (calib as any).srWeight ?? 0.10 }
   const ce = controlEffectiveness(inputs.controls)
-  const rc = responseCapacity(
-    inputs.budget.available, inputs.budget.required,
-    inputs.budget.decisionLagDays, inputs.budget.historicalSuccessRate,
-  )
+  const rc = responseCapacity(inputs.budget.available, inputs.budget.required, inputs.budget.decisionLagDays, inputs.budget.historicalSuccessRate, inputs.budget.targetLagDays ?? 7)
   const tc = teamCapability(inputs.team.expertise, inputs.team.fteDeploys, inputs.team.fteRequired)
   const sr = systemRedundancy(inputs.redundancy.rFactor, inputs.redundancy.rto, inputs.redundancy.art)
-  const ri = weights.ce * ce + weights.tc * tc + weights.rc * rc + weights.sr * sr
-
-  return { controlEffectiveness: ce, responseCapacity: rc, teamCapability: tc, systemRedundancy: sr, resilienceIndex: ri }
+  return { controlEffectiveness: ce, responseCapacity: rc, teamCapability: tc, systemRedundancy: sr, resilienceIndex: w.ce * ce + w.tc * tc + w.rc * rc + w.sr * sr }
 }
 
-// ── Strategic Momentum Index (Company_SMI) ───────────────────
+// ── SMI, Prosilience and posture (FORGE §6.4, §7.1) ──────────
 
-/**
- * SMI = weighted mean of MP + SC + IC + SF
- * Weights: MP=0.30, SC=0.30, IC=0.25, SF=0.15
- */
-export function strategicMomentumIndex(inputs: SMIInputs): SMIResult {
-  const smi = 0.30 * inputs.marketPositioning +
-              0.30 * inputs.strategicCapital +
-              0.25 * inputs.innovationCapability +
-              0.15 * inputs.strategicFlexibility
+export const POSTURE_THRESHOLD = 0.55
 
-  let posture: StrategicPosture
-  const HIGH_RI = 0.6, HIGH_SMI = 0.6 // Thresholds
-  if (smi >= HIGH_SMI) {
-    posture = 'BLACK_PHOENIX'         // High RI handled externally
-  } else {
-    posture = 'INCUMBENT_DEFENDER'    // Will be refined with RI
-  }
-  return { smi: Math.min(1, Math.max(0, smi)), strategicPosture: posture }
+/** SMI = 0.30·MP + 0.30·SC + 0.25·IC + 0.15·SF. Posture needs RI — pass it for a full reading. */
+export function strategicMomentumIndex(inputs: SMIInputs, resilienceIdx?: number, adaptiveCapacity: number = 5): SMIResult {
+  const smi = Math.min(1, Math.max(0, 0.30 * inputs.marketPositioning + 0.30 * inputs.strategicCapital + 0.25 * inputs.innovationCapability + 0.15 * inputs.strategicFlexibility))
+  const ri = resilienceIdx ?? POSTURE_THRESHOLD
+  return { smi, strategicPosture: strategicPosture(ri, smi), prosilience: prosilienceIndex(ri, smi, adaptiveCapacity) }
 }
 
-/**
- * Four-quadrant strategic posture determination
- */
+/** PSI = √(RI·SMI)·(0.8 + 0.04·AC), AC = Adaptive Capacity 0–10. */
+export function prosilienceIndex(resilienceIdx: number, smi: number, adaptiveCapacity: number = 5): number {
+  return Math.sqrt(Math.max(0, resilienceIdx * smi)) * (0.8 + 0.04 * adaptiveCapacity)
+}
+
+/** Quadrants on RI × SMI at 0.55 (v4.0 engine used 0.6). */
 export function strategicPosture(resilienceIdx: number, smi: number): StrategicPosture {
-  const highRI = resilienceIdx >= 0.6
-  const highSMI = smi >= 0.6
+  const highRI = resilienceIdx >= POSTURE_THRESHOLD, highSMI = smi >= POSTURE_THRESHOLD
   if (highRI && highSMI) return 'BLACK_PHOENIX'
   if (!highRI && highSMI) return 'DISRUPTIVE_CHALLENGER'
   if (!highRI && !highSMI) return 'DOUBLE_EXPOSURE'
   return 'INCUMBENT_DEFENDER'
 }
 
-// ── Backcasting (FORGE Section 5) ──────────────────────────
+// ── Backcasting and accountability (FORGE §4–5) ──────────────
 
 /**
- * Generate 4 milestone TTS targets from peak
- * Containment: TTS_peak × 0.7
- * Stabilisation: TTS_peak × 0.3
- * Recovery: TTS_baseline × 2
- * Resilience: TTS_baseline × 1.2
+ * Milestones (higher score = worse): Containment ≤ 0.7·peak; Stabilisation ≤ 0.3·peak;
+ * Recovery ≤ 2·baseline; Resilience ≤ 0.8·baseline (and RI ≥ pre-incident). v4.0 used 1.2·baseline.
  */
 export function backcasting(ttsPeak: number, ttsBaseline: number): {
-  containment: number
-  stabilisation: number
-  recovery: number
-  resilience: number
+  containment: number; stabilisation: number; recovery: number; resilience: number
   requiredRatePerPeriod: (currentTTS: number, targetTTS: number, periodsRemaining: number) => number
 } {
   return {
     containment: ttsPeak * 0.7,
     stabilisation: ttsPeak * 0.3,
     recovery: ttsBaseline * 2,
-    resilience: ttsBaseline * 1.2,
-    requiredRatePerPeriod: (current, target, periods) =>
-      periods > 0 ? (current - target) / periods : 0,
+    resilience: ttsBaseline * 0.8,
+    // share of the current score to remove per period (aggressive > 25%)
+    requiredRatePerPeriod: (current, target, periods) => (periods > 0 && current > 0 ? Math.max(0, (current - target) / (current * periods)) : 0),
   }
 }
 
-/**
- * Palmer Noise for FORGE: η = 0.1 + 0.3 × (1 − Containment_Index)
- */
+/** Decision Outcome Ratio = Outcome / Par, Par = 1/(1 + R-TTS_decision/RA). Target ≥ 1. */
+export function decisionOutcomeRatio(outcome: number, rTtsAtDecision: number, riskAppetite: number = DEFAULT_CALIBRATION.ttsHorizon): { ratio: number; par: number } {
+  const par = 1 / (1 + rTtsAtDecision / riskAppetite)
+  return { ratio: outcome / par, par }
+}
+
+/** Response Efficiency = actual / required time (target < 1); feeds RE = min(1, 1/mean) of the CII. */
+export function responseEfficiency(actualDays: number, requiredDays: number): number {
+  return requiredDays > 0 ? actualDays / requiredDays : 0
+}
+
+/** FORGE Palmer noise σ = 0.1 + 0.3·(1 − CI). */
 export function forgePalmerNoise(containmentIndex: number): number {
   return 0.1 + 0.3 * (1 - Math.max(0, Math.min(1, containmentIndex)))
 }
 
 /**
- * Full FORGE result calculation
+ * Full FORGE result. Legacy fields are still produced. v4.1 options:
+ * ewTtsAtHandoff + rTtsRawAtHandoff (anchor), riskAppetite, phaseIndex, responseTimeEffYears, resilienceIdx.
+ * containmentIndex is now on [0,1] and reduces the score.
  */
 export function calculateForge(
-  inputs: CoreInputs & { severity: number; responseEffectiveness: number; resourceFactor: number; containmentIndex: number; tRemain: number; tTotal: number },
-  calib: CalibrationParams = DEFAULT_CALIBRATION,
-  systemCriticality: number = 0,
+  inputs: CoreInputs & { severity: number; responseEffectiveness: number; resourceFactor: number; containmentIndex: number; tRemain: number; tTotal: number; growth?: number },
+  calibIn: CalibrationParams = DEFAULT_CALIBRATION,
+  systemCriticality: number = DEFAULT_CALIBRATION.psi0!,
   timeQuarters: number = 0,
   ttsPeak: number = 100,
   ttsBaseline: number = 5,
+  opts: { ewTtsAtHandoff?: number; rTtsRawAtHandoff?: number; phaseIndex?: number; responseTimeEffYears?: number } = {},
 ): ForgeResult {
-  const { rTts, boundedV, boundedAmp, lorentzFactor, sigmoid } = calculateRTTS(inputs, calib, systemCriticality, timeQuarters)
+  const calib = { ...DEFAULT_CALIBRATION, ...calibIn }
+  const RA = calib.ttsHorizon
+  const raw = calculateRTTS(inputs, calib, systemCriticality, timeQuarters)
+  const kh = opts.ewTtsAtHandoff !== undefined && opts.rTtsRawAtHandoff ? handoffAnchor(opts.ewTtsAtHandoff, opts.rTtsRawAtHandoff) : 1
+  const rTts = kh * raw.rTts
+  const ci = Math.max(0, Math.min(1, inputs.containmentIndex))
+  const rTtsRes = rTts * (1 - ci)
 
-  const impactScore = normaliseImpact(inputs.impactEur)
   const residualEur = inputs.impactEur * (1 - inputs.responseEffectiveness)
-  const residualScore = normaliseImpact(residualEur)
-  const rTtsMonths = rTts * (1 - inputs.responseEffectiveness * inputs.resourceFactor)
-
-  const urgency = urgencyIndex(rTts, inputs.velocity, inputs.tRemain, inputs.tTotal)
-  const eta = forgePalmerNoise(inputs.containmentIndex)
-
-  const recoveryMonths = residualScore > 0 ? residualScore / 10 * 12 : 1
-  const recoveryDays = recoveryMonths * 30.44
-
-  // MC bounds using Palmer noise
-  const mcRMid = residualEur
-  const mcRLow = residualEur * (1 - 1.645 * eta)
-  const mcRHigh = residualEur * (1 + 1.645 * eta)
-
-  const mitigROI = residualEur > 0 ? (inputs.impactEur - residualEur) / residualEur : 0
-
-  const bc = backcasting(ttsPeak, ttsBaseline)
+  const residualScore = normaliseImpact(residualEur, calib.criticalThresholdEur)
+  const urgency = urgencyIndex(rTtsRes, inputs.velocity, inputs.tRemain, inputs.tTotal, RA, opts.phaseIndex ?? 0, opts.responseTimeEffYears)
+  const eta = forgePalmerNoise(ci)
+  const recoveryMonths = residualScore > 0 ? (residualScore / 10) * 12 : 1
+  const z = 1.2816
+  const bc = backcasting(Math.max(ttsPeak, rTts), ttsBaseline)
 
   return {
-    boundedVelocity: boundedV,
-    boundedAmplification: boundedAmp,
+    boundedVelocity: raw.boundedV,
+    boundedAmplification: raw.boundedAmp,
     softCapLorentz: Math.min(inputs.propagationRatio, 0.95),
-    lorentzFactor,
-    sigmoidCriticality: sigmoid,
+    lorentzFactor: raw.lorentzFactor,
+    sigmoidCriticality: raw.sigmoid,
     rTts,
     residualEur,
     residualScore,
     urgencyIndex: urgency,
     urgencyClass: urgencyClass(urgency),
     recoveryMonths,
-    recoveryDays,
+    recoveryDays: recoveryMonths * 30.44,
     palmerNoise: eta,
-    mcRLow,
-    mcRMid,
-    mcRHigh,
-    mitigROI,
+    mcRLow: rTtsRes * Math.exp(-(eta * eta) / 2 - z * eta),
+    mcRMid: rTtsRes,
+    mcRHigh: rTtsRes * Math.exp(-(eta * eta) / 2 + z * eta),
+    mitigROI: residualEur > 0 ? (inputs.impactEur - residualEur) / residualEur : 0,
     backcast25: bc.containment,
     backcast50: bc.stabilisation,
     backcast75: bc.recovery,
     backcast95: bc.resilience,
+    anchorKh: kh,
+    rTtsRaw: raw.rTts,
+    rTtsResidual: rTtsRes,
+    containmentIndex: ci,
   }
 }

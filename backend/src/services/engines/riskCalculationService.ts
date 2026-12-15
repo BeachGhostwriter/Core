@@ -2,6 +2,9 @@
  * RiskCalculationService
  * Orchestrates CORE → RADAR → FORGE engine calculations
  * and persists results back to the database
+ *
+ * v4.1 (December 2026): ψ is the weighted previous-period EW-TTS relative to the
+ * risk appetite RA (ψ_c = 1), and priority follows the unified Urgency Index classes.
  */
 
 import { calculateEWTTS } from 'radar-engine'
@@ -44,12 +47,12 @@ export class RiskCalculationService {
 
     const result = calculateEWTTS(inputs, calib, rhoMatrix, systemCriticality)
 
-    // Priority classification based on urgency
+    // Priority classification — unified Urgency Index (RADAR §7.5 / FORGE §6.1, v4.1)
     let priority = 'MONITOR'
-    if (result.urgencyIndex >= 200) priority = 'CRITICAL'
-    else if (result.urgencyIndex >= 50) priority = 'HIGH'
-    else if (result.urgencyIndex >= 10) priority = 'MEDIUM'
-    else if (result.urgencyIndex >= 1) priority = 'LOW'
+    if (result.urgencyIndex >= 4) priority = 'CRITICAL'          // Emergency
+    else if (result.urgencyIndex >= 1.5) priority = 'HIGH'       // Crisis
+    else if (result.urgencyIndex >= 0.5) priority = 'MEDIUM'     // Accelerated
+    else if (result.ewTts >= calib.ttsHorizon) priority = 'LOW'  // above appetite, Standard pace
 
     return {
       impactScore: result.impactScore,
@@ -126,6 +129,7 @@ export class RiskCalculationService {
     const calib = await prisma.calibration.findUnique({ where: { businessUnitId } })
     if (!calib) return DEFAULT_CALIBRATION
     return {
+      ...DEFAULT_CALIBRATION,
       vMax: calib.vMax,
       psiC: calib.psiC,
       beta: calib.beta,
@@ -139,14 +143,16 @@ export class RiskCalculationService {
     }
   }
 
+  /** ψ = mean stored EW-TTS of active risks (previous calculation) / RA; ψ_c = 1 (CORE §3.1.4, v4.1). */
   private async getSystemCriticality(businessUnitId: string): Promise<number> {
+    const calib = await this.getCalibration(businessUnitId)
     const risks = await prisma.risk.findMany({
       where: { businessUnitId, status: { in: ['ACTIVE', 'MONITORING'] } },
-      select: { urgencyIndex: true },
+      select: { ewTts: true },
     })
-    if (risks.length === 0) return 0
-    const scores = risks.map(r => r.urgencyIndex ?? 0)
-    return scores.reduce((s, v) => s + v, 0) / scores.length
+    const scores = risks.map(r => r.ewTts).filter((v): v is number => typeof v === 'number')
+    if (scores.length === 0) return DEFAULT_CALIBRATION.psi0 ?? 0.5
+    return scores.reduce((s, v) => s + v, 0) / scores.length / (calib.ttsHorizon || 5)
   }
 
   private async getCorrelationMatrix(businessUnitId: string): Promise<number[][]> {
